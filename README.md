@@ -23,3 +23,10 @@ Preparado por Marcelo Coelho Silva.
   de arquivo, E/S da PL48, COLUMN 80/32 e inteiros de 32 bits pelo
   B_EXT. Pacote pronto na
   [Release biblioteca-c-v1.0](https://github.com/softwaremhacker-commits/utilitarios/releases/tag/biblioteca-c-v1.0).
+- **[BASIC PARA C MC 1000](basic-para-c-mc1000/)** — tradutor de
+  programa BASIC tokenizado para código-fonte C, em assembly Z80,
+  carregado por `TLOAD`, interface CG6, cabendo em 16 KB de RAM:
+  lê o BASIC da fita ou do cartão SD (PL48) e grava o `.C` no SD
+  e/ou como bloco em fita, para compilar com a Biblioteca C acima.
+  Pacote pronto na
+  [Release basic-para-c-v1.0](https://github.com/softwaremhacker-commits/utilitarios/releases/tag/basic-para-c-v1.0).
