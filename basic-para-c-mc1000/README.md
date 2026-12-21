@@ -1,7 +1,10 @@
 # BASIC PARA C — MC 1000
 
 Tradutor de programa BASIC tokenizado para código-fonte C,
-rodando no próprio CCE MC-1000 em **16 KB de RAM**. Assembly
+rodando no próprio CCE MC-1000 em **16 KB ou 48 KB (PL48)
+de RAM** — a memória é detectada na partida e os limites
+se ajustam (a tela mostra `RAM 16KB`/`RAM 48KB PL48` e os
+tetos vigentes). Assembly
 Z80 puro, modo de jogo, carregado por TLOAD, interface gráfica
 CG6 no mesmo estilo do Format SD.
 
@@ -17,22 +20,32 @@ Preparado por Marcelo Coelho Silva
   em fita, `6` sair. ESPAÇO move, ENTER entra, `R` relê o cartão.
 - Na ROM A (sem PL48) só a fita; as opções de SD avisam e voltam.
 
-## Limites (16 KB)
+## Limites (detectados na partida)
 
-| Item | Limite |
-|---|---|
-| Programa tradutor | bloco `$0100–$2EFD` (11.774 bytes) |
-| BASIC de entrada | **1.024 bytes** tokenizado |
-| Fonte C gerado | **2.816 bytes** |
-| Variáveis | 16 |
-| FOR aninhado | 8 |
-| GOSUB (pilha de retorno) | 8 |
+| Item | 16 KB | 48 KB (PL48) |
+|---|---|---|
+| BASIC de entrada | **1.024 bytes** | **7.936 bytes** |
+| Fonte C gerado | **2.816 bytes** | **16.384 bytes** |
+| Variáveis | 16 | 16 |
+| FOR aninhado | 8 | 8 |
+| GOSUB (pilha de retorno) | 8 | 8 |
 
-Mapa: `$0200–$2EFF` programa, `$2F00–$2FFF` tabela de
+Programa tradutor: bloco `$0100–$2EF7` (11.768 bytes).
+Mapa 16 KB: `$0200–$2EFF` programa, `$2F00–$2FFF` tabela de
 variáveis, `$3000–$33FF` BASIC, `$3400–$3EFF` fonte C,
-pilha em `$3FF0`. Entrada/saída acima do limite é recusada
-com mensagem, sem corromper (no SD o tamanho é conferido
-antes de ler; na fita, carregue só BASIC de até 1.024 bytes).
+pilha em `$3FF0`. Com 48 KB detectada, BASIC vai para
+`$A000` e o fonte C para `$4000–$7FFF` (fora da janela de
+VRAM `$8000–$9FFF`); programa, tabela e pilha não mudam.
+Detecção: sonda de escrita/leitura com restauração do byte
+original em `$4000/$7FFF/$A000/$BFEF`, sem destruir memória.
+Entrada/saída acima do limite vigente é recusada com
+mensagem, sem corromper (no SD o tamanho é conferido antes
+de ler; na fita, carregue só BASIC de até o limite da tela).
+
+Há também a **variante com interface em texto** em
+[`texto/`](texto/README.md): sem CG6, o programa é 919 bytes
+menor e, em 16 KB, os tetos sobem para 2.048/2.831 bytes;
+em 48 KB os tetos são os mesmos desta versão.
 
 O fonte gerado inclui cabeçalho com o comando de compilação:
 

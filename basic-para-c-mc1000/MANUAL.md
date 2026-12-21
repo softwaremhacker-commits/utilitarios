@@ -5,9 +5,12 @@ Preparado por Marcelo Coelho Silva
 Programa em assembly Z80 para o CCE MC-1000 que traduz um
 programa BASIC tokenizado para código-fonte C compilável com
 `zcc +mc1000` e a Biblioteca C MC 1000 (`mc1000a.h`). Roda em
-**16 KB de RAM**, em modo de jogo, carregado por TLOAD, com
-interface gráfica CG6 (menu, fonte 3×5, teclado nativo ou
-PS/2 da ROM B).
+**16 KB ou 48 KB (PL48) de RAM**: a memória é detectada na
+partida e os limites de entrada/saída se ajustam à memória
+disponível. Modo de jogo, carregado por TLOAD, interface
+gráfica CG6 (menu, fonte 3×5, teclado nativo ou PS/2 da
+ROM B). A tela mostra `RAM 16KB` ou `RAM 48KB PL48` e os
+tetos vigentes.
 
 ## Instalação
 
@@ -51,11 +54,11 @@ padrões `PROG.BAS` (entrada SD), `PROG.C` (saída SD) e
 
 - **Fita:** aperte PLAY na fita com o BASIC gravado por
   `SAVE` e depois uma tecla. **Carregue só BASIC de até
-  1.024 bytes tokenizado**: a rotina de cassete da ROM não
+  o limite mostrado na tela**: a rotina de cassete da ROM não
   devolve o tamanho, então um bloco maior pode passar do
   buffer antes da conferência.
 - **SD:** o tamanho do `.BAS` é conferido antes de ler;
-  arquivo maior que 1.024 bytes é recusado sem carregar nada.
+  arquivo maior que o limite vigente é recusado sem carregar.
   O programa precisa estar tokenizado (como o `SAVE` da ROM
   grava, links em qualquer base); texto BASIC puro é recusado
   como inválido.
@@ -68,23 +71,33 @@ padrões `PROG.BAS` (entrada SD), `PROG.C` (saída SD) e
   emulador, leia o bloco e salve o conteúdo como arquivo
   `.C`. O bloco também serve para gerar WAV do fonte.
 
-## Limites dos 16 KB
+## Limites conforme a memória detectada
 
-| Item | Limite |
-|---|---|
-| BASIC de entrada | 1.024 bytes tokenizado |
-| Fonte C gerado | 2.816 bytes (ajudantes inclusos, ~1.100) |
-| Variáveis distintas | 16 |
-| FOR aninhado | 8 níveis |
-| GOSUB aninhado (retorno) | 8 |
-| Temporários por expressão | 8 numéricos, 4 de texto |
+Na partida o programa sonda a RAM expandida: escreve e relê
+dois padrões em `$4000`, `$7FFF`, `$A000` e `$BFEF` (fora da
+janela de VRAM `$8000–$9FFF`), sempre restaurando o byte
+original — a detecção não destrói conteúdo. Se os quatro
+endereços responderem, é máquina de 48 KB (PL48) e os
+buffers crescem; senão valem os tetos de 16 KB.
 
-Mapa de memória: `$0100–$01FF` página do modo de jogo,
+| Item | 16 KB | 48 KB (PL48) |
+|---|---|---|
+| BASIC de entrada | 1.024 bytes tokenizado | 7.936 bytes |
+| Fonte C gerado | 2.816 bytes | 16.384 bytes |
+| Variáveis distintas | 16 | 16 |
+| FOR aninhado | 8 níveis | 8 níveis |
+| GOSUB aninhado (retorno) | 8 | 8 |
+| Temporários por expressão | 8 numéricos, 4 de texto | idem |
+
+(Ajudantes do fonte gerado, ~1.100 bytes, contam no teto da
+saída.) Mapa 16 KB: `$0100–$01FF` página do modo de jogo,
 `$0200–$2EFF` programa, `$2F00–$2FFF` tabela de variáveis,
 `$3000–$33FF` BASIC de entrada, `$3400–$3EFF` fonte C,
-`$3F00–$3FEF` folga, pilha em `$3FF0`. Se o fonte passar de
-2.816 bytes a tradução é recusada com mensagem e nada é
-gravado: divida o BASIC em partes menores.
+`$3F00–$3FEF` folga, pilha em `$3FF0`. Mapa 48 KB: programa,
+tabela e pilha iguais; BASIC em `$A000–$BEFF`, fonte C em
+`$4000–$7FFF`. Se o fonte passar do teto vigente a tradução
+é recusada com mensagem e nada é gravado: divida o BASIC em
+partes menores (ou use a PL48).
 
 ## O fonte C gerado
 
@@ -151,9 +164,12 @@ biblioteca (`mc1000a.h`/`mc1000b.h`).
 ## Testes
 
 `tests/test_basic_para_c.py` roda o programa na ROM B real em
-emulador Z80 com CH376 simulado: lê `.BAS` do SD, traduz,
-grava `.C`, compila o fonte gerado com `zcc +mc1000` e a
-biblioteca, lê BASIC da fita e captura o bloco de fonte
-gravado, recusa entrada grande demais e confere sem
-cartão/sem chip. Resultado: **45/45**. Sem teste em hardware
-real registrado.
+emulador Z80 com CH376 simulado, nos dois cenários de RAM
+(48 KB PL48 e 16 KB simulada, com escrita acima de `$4000`
+sem efeito fora da VRAM): detecção sem destruir memória,
+tetos de entrada/saída de cada cenário (no teto aceita,
+acima recusa), lê `.BAS` do SD, traduz, grava `.C`, compila
+o fonte gerado com `zcc +mc1000` e a biblioteca, lê BASIC da
+fita em 16 KB e captura o bloco de fonte gravado, e confere
+sem cartão/sem chip. Resultado: **59/59**. Sem teste em
+hardware real registrado.

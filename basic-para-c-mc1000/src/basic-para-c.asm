@@ -2,7 +2,7 @@
 ; BASIC PARA C - MC 1000
 ; Tradutor de programa BASIC tokenizado para codigo-fonte C
 ; (zcc +mc1000 + biblioteca mc1000a/mc1000b), rodando no
-; proprio CCE MC-1000 em 16 KB de RAM.
+; proprio CCE MC-1000 em 16 KB ou 48 KB (PL48) de RAM.
 ;
 ; Assembly Z80 puro, modo de jogo, carregado por TLOAD
 ; (fita ou TLOAD "BASPARAC.BIN" no cartao): bloco em $0100,
@@ -17,16 +17,17 @@
 ; Saida: arquivo .C no cartao SD e/ou bloco em fita com o
 ; fonte C (CAS_SAVE), para gerar o WAV no PC/emulador.
 ;
-; MAPA DOS 16 KB ($0000-$3FFF):
-;   $0100-$01FF pagina do modo de jogo
-;   $0200-$2EFF este programa (codigo + variaveis)
-;   $2F00-$2FFF tabela de variaveis (16 x 16 B)
-;   $3000-$33FF programa BASIC de entrada (max. 1024 bytes)
-;   $3400-$3EFF fonte C gerado (max. 2816 bytes)
-;   $3F00-$3FEF folga/pilha (SP=$3FF0)
+; A RAM e detectada na partida (sonda com restauracao, ver
+; detect_ram) e os tetos da tela se ajustam:
+; MAPA 16 KB: $0200-$2EFF programa, $2F00 tabela de variaveis,
+;   BASIC $3000 (max. 1024), fonte C $3400 (max. 2816),
+;   pilha SP=$3FF0.
+; MAPA 48 KB (PL48): programa/tabela/pilha iguais; BASIC
+;   $A000 (max. 7936), fonte C $4000-$7FFF (max. 16384) --
+;   fora da janela de VRAM $8000-$9FFF.
 ; Entrada ou saida acima do limite e recusada com mensagem,
 ; sem corromper (no SD o tamanho e conferido antes de ler;
-; na fita, carregue so BASIC de ate 1024 bytes).
+; na fita, carregue so BASIC de ate o limite mostrado).
 ; Textos da interface/emissores em src/textos.txt e ajudantes
 ; do fonte gerado em src/ajudantes.txt; build.py comprime os
 ; dois (dicionario + LZ) p/ caber nos 16 KB.
@@ -73,21 +74,16 @@ start:
         ld a,$3F
         ld ($0150),a
         ld b,8
+start_ay:
         call ay_write0
-        ld b,9
-        call ay_write0
-        ld b,10
-        call ay_write0
+        inc b
+        ld a,b
+        cp 11
+        jr nz,start_ay
         ld a,$98                ; CG6 paleta 1, VRAM visivel
         out (PORT80),a
         ld ($00F5),a
-        xor a
-        ld (sel),a
-        ld (tem_basic),a
-        ld (tem_c),a
-        ld hl,0
-        ld (basic_len),hl
-        ld (out_len),hl
+        call detect_ram         ; 16 KB ou 48 KB (PL48)
         call refresh_card
         jp menu_loop
 
@@ -113,6 +109,69 @@ fm_lp:
 ; ============================================================
 ; menu principal
 ; ============================================================
+; ============================================================
+; deteccao de RAM 48 KB (PL48): sonda escrita/leitura com
+; restauracao do byte original em $4000/$7FFF/$A000/$BFEF
+; (fora da janela de VRAM $8000-$9FFF). Dois padroes por
+; endereco; qualquer divergencia = 16 KB e nada fica alterado.
+; Com 48 KB: BASIC em $A000 (max. 7936, pilha segue em $3FF0)
+; e fonte C em $4000-$7FFF (max. 16384). Sem 48 KB valem os
+; buffers/tetos de 16 KB inicializados nas variaveis.
+; ============================================================
+detect_ram:
+        ld hl,probe_addrs
+        ld b,4
+dr_lp:
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push bc
+        push hl
+        ld a,(de)
+        ld c,a                  ; byte original
+        cpl
+        ld (de),a
+        ld a,(de)
+        cpl
+        cp c
+        jr nz,dr_fail
+        ld a,$A5
+        ld (de),a
+        ld a,(de)
+        cp $A5
+        jr nz,dr_fail
+        ld a,$5A
+        ld (de),a
+        ld a,(de)
+        cp $5A
+        jr nz,dr_fail
+        ld a,c
+        ld (de),a               ; restaura original
+        pop hl
+        pop bc
+        djnz dr_lp
+        ld a,1
+        ld (ram48),a
+        ld hl,$A000
+        ld (basic_buf),hl
+        ld hl,7936
+        ld (basic_max),hl
+        ld hl,$4000
+        ld (out_buf),hl
+        ld hl,16384
+        ld (out_max),hl
+        ld hl,$8000
+        ld (out_end),hl
+        ret
+dr_fail:
+        ld a,c
+        ld (de),a               ; restaura (inofensivo sem RAM)
+        pop hl
+        pop bc
+        ret
+probe_addrs:    defw $4000,$7FFF,$A000,$BFEF
+
 menu_loop:
         call draw_menu
 menu_key:
@@ -215,17 +274,31 @@ dm_text:
         ld hl,str_estado3
         call append_str
         ld b,13
-        ld c,0
+        ld c,1
         ld hl,linebuf
         call print_at
         ld a,COL_VERDE
         call cor_azul
+        call buf_reset
+        ld hl,str_limites1
+        call append_str
+        ld hl,(basic_max)
+        call append_u16
         ld b,15
-        ld c,0
-        ld hl,str_limites
+        ld c,1
+        ld hl,linebuf
+        call print_at
+        call buf_reset
+        ld hl,str_limites2
+        call append_str
+        ld hl,(out_max)
+        call append_u16
+        ld b,16
+        ld c,1
+        ld hl,linebuf
         call print_at
         ld b,17
-        ld c,0
+        ld c,1
         ld hl,str_ajuda
         call print_at
         ret
@@ -245,9 +318,14 @@ draw_header:
         call print_at
         ld a,COL_VERDE
         call cor_azul
+        ld hl,str_ram16
+        ld a,(ram48)
+        or a
+        jr z,dh_ram
+        ld hl,str_ram48
+dh_ram:
         ld b,1
         ld c,3
-        ld hl,str_subtitle
         call print_at
         call draw_card_line
         ret
@@ -268,7 +346,7 @@ dcl_print:
         call cor_azul
         pop hl
         ld b,2
-        ld c,0
+        ld c,1
         jp print_at
 
 ; tela de mensagem: HL=texto (linhas com \n), espera tecla
@@ -287,12 +365,12 @@ msg_screen:
         call cor_azul
         pop hl
         ld b,5
-        ld c,0
+        ld c,1
         call print_at
         ld a,COL_AMARELO
         call cor_azul
         ld b,22
-        ld c,0
+        ld c,1
         ld hl,str_tecla
         call print_at
         jp read_key
@@ -319,11 +397,11 @@ ed_tela:
         ld a,COL_VERDE
         call cor_azul
         ld b,5
-        ld c,0
+        ld c,1
         ld hl,str_nome
         call print_at
         ld b,9
-        ld c,0
+        ld c,1
         ld hl,str_nome_ajuda
         call print_at
 ed_loop:
@@ -341,7 +419,7 @@ ed_loop:
         ld a,'_'
         call append_char
         ld b,7
-        ld c,0
+        ld c,1
         ld hl,linebuf
         call print_at
         call read_key
@@ -1088,14 +1166,15 @@ olsd_nome:
         or l
         jr nz,olsd_grande
         ld hl,(file_size32)
-        ld de,BASIC_MAX+1
+        ld de,(basic_max)
+        inc de
         or a
         sbc hl,de
         jr nc,olsd_grande
         ld hl,(file_size32)
         ld (basic_len),hl
         ld bc,(basic_len)
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
         ld (xfer_dst),hl
         call read_chunk
         jr c,olsd_erro
@@ -1133,7 +1212,7 @@ op_ler_fita:
         ld (hl),13
         call CAS_NAME
         jr nz,olf_erro
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
         ld ($00FB),hl
         call CAS_DATA
         jr nz,olf_erro
@@ -1189,7 +1268,7 @@ ogsd_nome:
         jr c,ogsd_erro
         cp $14
         jr nz,ogsd_erro
-        ld hl,OUTBUF
+        ld hl,(out_buf)
         ld (xfer_src),hl
         ld bc,(out_len)
         call write_chunk
@@ -1231,10 +1310,10 @@ ogf_copy:
 ogf_cr:
         ld a,13
         ld (de),a
-        ld hl,OUTBUF
+        ld hl,(out_buf)
         ld ($00FB),hl
         ld hl,(out_len)
-        ld de,OUTBUF
+        ld de,(out_buf)
         add hl,de
         ld ($00FD),hl
         call CAS_SAVE
@@ -1273,17 +1352,19 @@ ot_erro:
 ; valida estrutura tokenizada em BASICBUF com basic_len conhecido
 ; carry=1 invalido. Conta linhas em basic_linhas.
 valida_basic:
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
         ld de,(basic_len)
         add hl,de
         ld (basic_fim),hl
         jr valida_scan
 ; idem sem tamanho (fita): procura o fim ate BASIC_MAX
 valida_basic_scan:
-        ld hl,BASICBUF+BASIC_MAX
+        ld hl,(basic_buf)
+        ld de,(basic_max)
+        add hl,de
         ld (basic_fim),hl
 valida_scan:
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
         ld bc,0
         ld (basic_linhas),bc
         ld (valida_base),bc     ; 0 = ainda nao conhecida
@@ -1313,7 +1394,7 @@ vs_tok:
         ; link pode ter qualquer base (SAVE da ROM: $03D5):
         ; 1a linha define a base, as demais conferem
         push hl
-        ld bc,BASICBUF
+        ld bc,(basic_buf)
         or a
         sbc hl,bc               ; HL = deslocamento da proxima
         ex de,hl                ; DE=desloc, HL=link
@@ -1342,7 +1423,7 @@ vs_conta:
         jr vs_line
 vs_fim:
         ; basic_len = HL - BASICBUF
-        ld de,BASICBUF
+        ld de,(basic_buf)
         or a
         sbc hl,de
         ld (basic_len),hl
@@ -1367,7 +1448,7 @@ em_char:                        ; A=caractere
         push hl
         push de
         ld hl,(out_ptr)
-        ld de,OUTBUF+OUT_MAX
+        ld de,(out_end)
         push hl
         or a
         sbc hl,de
@@ -1506,7 +1587,7 @@ ins_copy:
         add hl,de
         ld (out_ptr),hl
         ; confere limite
-        ld de,OUTBUF+OUT_MAX
+        ld de,(out_end)
         or a
         sbc hl,de
         jr c,ins_ok
@@ -1827,7 +1908,7 @@ passagem1:
         ld (gosub_count),a
         ld hl,0
         ld (data_count),hl
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
 p1_line:
         ld e,(hl)
         inc hl
@@ -1959,7 +2040,7 @@ traduz:
         ld (gosub_seq),a
         ld (for_nivel),a
         ld (temp_sp),a
-        ld hl,OUTBUF
+        ld hl,(out_buf)
         ld (out_ptr),hl
         call passagem1
         ld hl,str_ajudantes_comp
@@ -1968,7 +2049,7 @@ traduz:
         call emite_dados
         ld hl,str_main_ini
         call em_str
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
 tr_line:
         ld e,(hl)
         inc hl
@@ -1998,7 +2079,7 @@ tr_fim:
         ld hl,str_main_fim
         call em_str
         ld hl,(out_ptr)
-        ld de,OUTBUF
+        ld de,(out_buf)
         or a
         sbc hl,de
         ld (out_len),hl
@@ -2073,7 +2154,7 @@ ev_next:
 emite_dados:
         ld hl,str_dados_ini
         call em_str
-        ld hl,BASICBUF
+        ld hl,(basic_buf)
 ed_line:
         ld e,(hl)
         inc hl
@@ -3989,14 +4070,10 @@ str_ajudantes_comp:
 ; variaveis
 ; ============================================================
 sel:            defb 0
-cancelled:      defb 0
 chip_ok:        defb 0
 card_ok:        defb 0
 mount_err:      defb 0
 last_err:       defb 0
-fat_type:       defb 0
-total_mb:       defw 0
-free_mb:        defw 0
 txt_fg:         defb 1
 txt_bg:         defb 2
 txt_row:        defb 0
@@ -4011,7 +4088,6 @@ dm_row:         defb 0
 buf_ptr:        defw 0
 linebuf:        defs 22,0
 numbuf:         defs 9,0
-div_divisor:    defw 0
 div_rem:        defw 0
 xfer_len:       defw 0
 xfer_actual:    defw 0
@@ -4021,14 +4097,18 @@ file_size32:    defs 4,0
 edit_buf:       defw 0
 edit_max:       defb 0
 edit_len:       defb 0
-ver_ptr:        defw 0
-ver_row:        defb 0
 tem_basic:      defb 0
 tem_c:          defb 0
 basic_len:      defw 0
 basic_linhas:   defw 0
 basic_fim:      defw 0
 out_len:        defw 0
+ram48:          defb 0
+basic_buf:      defw BASICBUF
+basic_max:      defw BASIC_MAX
+out_buf:        defw OUTBUF
+out_max:        defw OUT_MAX
+out_end:        defw OUTBUF+OUT_MAX
 nome_bas:       defb "PROG.BAS",0
                 defs 7,0
 nome_c:         defb "PROG.C",0

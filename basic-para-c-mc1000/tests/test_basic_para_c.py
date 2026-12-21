@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Testes do BASIC PARA C: ROM B real em emulador Z80 + CH376
-simulado, programa como no TLOAD (bloco $0100, entrada $0200,
-modo de jogo). Teclas no breakpoint KEY ($C31B), codigos crus
+"""Testes do BASIC PARA C (CG6): ROM B real em emulador Z80 +
+CH376 simulado, programa como no TLOAD (bloco $0100, entrada
+$0200, modo de jogo), nos cenarios 48 KB (PL48) e 16 KB
+(leituras/escritas acima de $4000 sem efeito, exceto VRAM). Teclas no breakpoint KEY ($C31B), codigos crus
 ENTER=$5B ESPACO=$5C DEL=$5D. O BASIC de exemplo e tokenizado
 pela propria ROM (tokenize do harness) com links base $03D5,
 como um SAVE de verdade.
@@ -100,6 +101,53 @@ def fresh(files=None, **kw):
     return s
 
 
+def make16(s):
+    """Simula maquina de 16 KB: RAM $0000-$3FFF + VRAM
+    $8000-$97FF; resto le $FF e ignora escrita."""
+    m = s.m
+    orig_rd = s.rd
+
+    def rd(addr):
+        addr &= 0xFFFF
+        if addr >= 0xC000:
+            return orig_rd(addr)
+        if addr < 0x4000 or 0x8000 <= addr < 0x9800:
+            return m.memory[addr]
+        return 0xFF
+
+    def wr(addr, val):
+        addr &= 0xFFFF
+        if addr < 0x4000 or 0x8000 <= addr < 0x9800:
+            m.memory[addr] = val & 0xFF
+    s.rd, s.wr = rd, wr
+    m.set_read_callback(rd)
+    m.set_write_callback(wr)
+    return s
+
+
+def fresh16(files=None, **kw):
+    return make16(fresh(files=files, **kw))
+
+
+def bas_rem(tamanho):
+    """BASIC tokenizado valido com exatamente `tamanho` bytes:
+    uma linha REM longa + fim."""
+    n = tamanho - 8
+    tok = bytes([0x8F]) + b'A' * n
+    link = 0x03D5 + 4 + len(tok) + 1
+    return (link.to_bytes(2, 'little') + (10).to_bytes(2, 'little')
+            + tok + b'\x00\x00\x00')
+
+
+def bas_prints(itens):
+    """PRINT "A";"A";... tokenizado a mao (PRINT=$97): cada
+    item de 4 bytes gera ~25 bytes de C."""
+    tok = bytes([0x97]) + b';'.join([b'"A"'] * itens)
+    link = 0x03D5 + 4 + len(tok) + 1
+    return (link.to_bytes(2, 'little') + (10).to_bytes(2, 'little')
+            + tok + b'\x00\x00\x00')
+
+
 def var16(s, name):
     a = SYM[name]
     return s.rd(a) | s.rd(a + 1) << 8
@@ -124,7 +172,17 @@ def main():
     s = fresh()
     bas = bas_bytes(s, EXEMPLO)
     s.ch.files['PROG.BAS'] = bas
+    sondas = {0x4000: 0x11, 0x7FFF: 0x22, 0xA000: 0x33, 0xBFEF: 0x44}
+    for a, v in sondas.items():
+        s.wr(a, v)
     load(s)
+    check('48KB: detectada', s.rd(SYM['ram48']) == 1)
+    check('48KB: tetos 7936/16384',
+          var16(s, 'basic_max') == 7936
+          and var16(s, 'out_max') == 16384,
+          (var16(s, 'basic_max'), var16(s, 'out_max')))
+    check('48KB: deteccao nao destroi memoria',
+          all(s.rd(a) == v for a, v in sondas.items()))
     check('menu: cartao pronto', s.rd(SYM['card_ok']) == 1)
     render_preview(s, os.path.join(ROOT, 'preview.png'))
     vram = s.mem(0x8000, 6144)
@@ -138,7 +196,7 @@ def main():
           and var16(s, 'basic_len') == len(bas),
           (s.rd(SYM['tem_basic']), var16(s, 'basic_len'), len(bas)))
     check('SD: fonte gerado', s.rd(SYM['tem_c']) == 1
-          and 0 < var16(s, 'out_len') <= 2816, var16(s, 'out_len'))
+          and 0 < var16(s, 'out_len') <= 16384, var16(s, 'out_len'))
     fonte = bytes(s.ch.files.get('PROG.C', b'')).decode('latin1')
     check('SD: PROG.C gravado no cartao', len(fonte) > 500,
           list(s.ch.files))
@@ -206,12 +264,54 @@ def main():
         check('extra compila com zcc +mc1000', r.returncode == 0,
               r.stdout[-300:] + r.stderr[-300:])
 
-    # --- entrada grande demais recusada ---
-    s = fresh(files={'PROG.BAS': b'\x00' * 2000})
+    # --- tetos de entrada/saida: 16 KB e 48 KB ---
+    for nome, fabrica, teto_in, teto_out in [
+            ('16KB', fresh16, 1024, 2816),
+            ('48KB', fresh, 7936, 16384)]:
+        s = fabrica(files={'PROG.BAS': bas_rem(teto_in)})
+        load(s)
+        check(nome + ': ram48', s.rd(SYM['ram48'])
+              == (1 if nome == '48KB' else 0))
+        check(nome + ': tetos na tela/variaveis',
+              var16(s, 'basic_max') == teto_in
+              and var16(s, 'out_max') == teto_out,
+              (var16(s, 'basic_max'), var16(s, 'out_max')))
+        run_keys(s, [ord('2'), ENTER, SPACE])
+        check(nome + ': entrada no teto aceita',
+              s.rd(SYM['tem_basic']) == 1
+              and var16(s, 'basic_len') == teto_in,
+              (s.rd(SYM['tem_basic']), var16(s, 'basic_len')))
+        s = fabrica(files={'PROG.BAS': bas_rem(teto_in + 1)})
+        load(s)
+        run_keys(s, [ord('2'), ENTER, SPACE])
+        check(nome + ': entrada acima do teto recusada',
+              s.rd(SYM['tem_basic']) == 0)
+    # saida: 200 itens PRINT geram >2816 e <16384
+    s = fresh16(files={'PROG.BAS': bas_prints(200)})
     load(s)
-    run_keys(s, [ord('2'), ENTER, SPACE])
-    check('grande: recusado sem carregar',
-          s.rd(SYM['tem_basic']) == 0)
+    run_keys(s, [ord('2'), ENTER, SPACE, ord('3'), SPACE])
+    check('16KB: fonte acima do teto recusado',
+          s.rd(SYM['tem_c']) == 0)
+    s = fresh(files={'PROG.BAS': bas_prints(200)})
+    load(s)
+    run_keys(s, [ord('2'), ENTER, SPACE, ord('3'), SPACE])
+    check('48KB: mesmo fonte cabe (>2816)',
+          s.rd(SYM['tem_c']) == 1
+          and 2816 < var16(s, 'out_len') <= 16384,
+          var16(s, 'out_len'))
+    # saida perto/acima do teto de 48 KB
+    s = fresh(files={'PROG.BAS': bas_prints(550)})
+    load(s)
+    run_keys(s, [ord('2'), ENTER, SPACE, ord('3'), SPACE])
+    check('48KB: fonte grande cabe (<=16384)',
+          s.rd(SYM['tem_c']) == 1
+          and 14000 < var16(s, 'out_len') <= 16384,
+          var16(s, 'out_len'))
+    s = fresh(files={'PROG.BAS': bas_prints(800)})
+    load(s)
+    run_keys(s, [ord('2'), ENTER, SPACE, ord('3'), SPACE])
+    check('48KB: fonte acima de 16384 recusado',
+          s.rd(SYM['tem_c']) == 0)
 
     # --- sem cartao / sem chip: nao trava ---
     s = fresh(files={}, card=False)
@@ -230,6 +330,7 @@ def main():
     # --- fita: ler BASIC e gravar fonte (captura CAS_SAVE) ---
     s = fresh(files={}, present=False)
     bas = bas_bytes(s, [(10, 'PRINT "OLA"'), (20, 'END')])
+    make16(s)  # fita na maquina de 16 KB
     s.tape = [('PROG', bas, True)]
     load(s)
     # captura do bloco gravado: breakpoint em CAS_SAVE $C4B7

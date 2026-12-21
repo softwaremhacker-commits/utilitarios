@@ -64,13 +64,12 @@ def comprime(dados):
     return bytes(saida)
 
 
-DICIONARIO = ['mc_real_', 'BASIC', 'FONTE', 'CARTAO SD', 'NAO ',
+DICIONARIO = ['mc_real_', 'BASIC', 'FONTE', 'NAO ',
               'ERRO', 'FITA', 'linha_', 'goto ', '(&v_', '&t[',
-              '&sb[', 'numero', 'static ', 'char', 'texto',
-              'TRADUZ', '-----', ');\n', ']);', ');', '/* ',
+              'numero', 'static ', 'char', 'texto',
+              'TRADUZ', ');\n', ']);', ');', '/* ',
               ' */', 'mc_imprimir_texto', 'strcpy', 'return',
-              'vetor_', 'arquivo', 'PROGRAMA', 'SEM ', 'PARA',
-              'NOME', 'ENTER', 'ESCOLHE', 'mc_', '(&', ']);\n', 'mc_real_comparar', 'mc_editar_linha', 'mc_real_de_texto']
+              'SEM ', 'NOME', 'ENTER', 'ESCOLHE', 'mc_', '(&', ']);\n', 'mc_real_comparar', 'mc_editar_linha', 'mc_real_de_texto']
 
 
 def gera_textos():

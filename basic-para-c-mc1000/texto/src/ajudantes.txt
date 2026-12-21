@@ -1,0 +1,22 @@
+/* BASIC MC-1000 p/ C. Preparado por Marcelo Coelho Silva
+ * zcc +mc1000 -subtype=gaming -create-app -Iinclude
+ * -o prog prog.c -L. -lmc1000a */
+#include "mc1000a.h"
+#include <string.h>
+#define numero mc_real
+static numero t[8],lim[8],pas[8];static char sb[4][40];static int pret[8],rtop,dat;static char lb[255];
+#define num(d,s)(mc_real_de_texto(d,s),d)
+#define atr(d,a)(memcpy(d,a,4),d)
+#define cmp(d,v)(mc_real_de_inteiro(d,v),d)
+#define ver(a)(mc_real_sinal(a)!=0)
+#define dei(a)mc_real_para_inteiro(a)
+#define cat(d,a,b)(strcpy(d,a),strcat(d,b),d)
+#define txt(d,a)mc_real_para_texto(a,d)
+#define neg(d,a)(cmp(&t[7],0),mc_real_subtrair(d,&t[7],a),d)
+#define ale(d,a)(ver(a)<0?mc_real_semear_aleatorio(d,a):0,mc_real_aleatorio(d),d)
+#define chr_(d,a)(d[0]=dei(a),d[1]=0,d)
+#define esq(d,s,n)(strcpy(d,s),d[n<0?0:n]=0,d)
+#define dir(d,s,n)strcpy(d,s+(strlen(s)>(n)?strlen(s)-(n):0))
+#define mei_(d,s,i,n)(strcpy(d,s+(i<1?0:i-1)),d[n<0?0:n]=0,d)
+#define rep(a,c){int n=dei(a);while(n-->0)mc_imprimir_caractere(c);}
+#define con(v,l,p)(mc_real_sinal(p)>=0?mc_real_comparar(v,l)<=0:mc_real_comparar(v,l)>=0)
